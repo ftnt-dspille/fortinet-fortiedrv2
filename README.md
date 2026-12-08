@@ -60,7 +60,7 @@ models.py           pydantic models for events / incidents / collectors ...
 field_mapping.py    event -> alert payload mapping (picklist-safe)
 ingestion.py        the windowed fetch behind ingest_events
 info.json           manifest (regenerate with python3 scripts/gen_info.py)
-playbooks/          playbooks.yaml -> build.py -> playbooks.json
+playbooks/          playbooks.yaml + use_cases.yaml -> build.py -> playbooks.json
 tests/              offline suite (responses-mocked) + opt-in live suite
 scripts/package.sh  builds the installable .tgz from git ls-files
 ```
@@ -80,6 +80,9 @@ The offline suite pins the exact REST request each operation makes, the
 Last-Seen-first ingestion window, the playbook/wizard contract, the
 client-method boundary (an AST test, because offline mocks hide a renamed
 method until a live box fails mid-run), and latin-1 encoding safety.
+`tests/test_use_cases.py` pins the use-case collection's own contract (it sits
+beside the chain and is never wizard-visible, every step runs on the default
+configuration, task fields stay appliance-neutral) and the hygiene gates.
 
 There are two live suites, both opt-in with `--live`:
 
@@ -150,23 +153,62 @@ resolve from `~/.pyfsr/instances.toml` and the `EDR_*` environment from
 
 ## Playbooks
 
-`playbooks/playbooks.yaml` -- the ingestion chain -- is the source of truth;
-rebuild the compiled JSON with `python3 playbooks/build.py` (requires the
-fsrpb compiler). One collection ships:
+`playbooks/playbooks.yaml` (the ingestion chain) and
+`playbooks/use_cases.yaml` (the operational use cases) are the sources of
+truth. Rebuild the compiled JSON with `python3 playbooks/build.py` (requires
+the fsrpb compiler); it compiles both and emits one `playbooks.json` listing
+two collections, both stamped with the version from `info.json`. Never
+hand-edit the JSON.
 
-- **The Data Ingestion Wizard chain** (Init Macros / Fetch / Ingest), which
-  the wizard discovers by its `dataingestion`/`fetch`/`ingest`/`create`
-  tags. The Fetch step's window read is count-verified and never paged: on
-  FortiEDR 7.x, a windowed `list-events` request carrying `pageNumber`
-  answers `200` with an empty page, so the connector asks `count-events`
-  first, sizes one request to the count, and fails loudly rather than
-  reading part of a window (see Ingest Events in the release notes). The
-  run-level safety cap (Maximum Events Per Run) defaults to 10 -- a
-  lab-safe ceiling; raise it to fit real pull volume.
+**The Data Ingestion chain** -- `Sample - Fortinet FortiEDR v2 - <version>`
+(Init Macros / Fetch / Ingest), discovered by the Data Ingestion Wizard through
+its `dataingestion`/`fetch`/`ingest`/`create` tags. The Fetch step's window
+read is count-verified and never paged: on FortiEDR 7.x, a windowed
+`list-events` request carrying `pageNumber` answers `200` with an empty page,
+so the connector asks `count-events` first, sizes one request to the count,
+and fails loudly rather than reading part of a window (see Ingest Events in the
+release notes). The run-level safety cap (Maximum Events Per Run) defaults to
+10 -- a lab-safe ceiling; raise it to fit real pull volume.
 
-The connector deliberately ships ONLY this chain. The operational use-case
-playbooks (Triage to Isolation, Collect Evidence, governed exceptions, the
-Containment Chain, ...) are the standalone
-`../fortinet-fortiedrv2-usecases/` deliverable with their own build,
-version and install path -- a connector upgrade never touches them and a
-playbook change never forces a connector release.
+**The use cases** -- `Sample - Fortinet FortiEDR v2 Use Cases - <version>`, tagged
+`usecase` and never offered as an ingestion configuration. Fourteen playbooks:
+
+- **Triage to Isolation** -- approval-gated collector isolation on an alert,
+  with the event refreshed from the console and the outcome commented on the
+  alert.
+- **Collect Evidence** -- the event's own binary as an appended appliance
+  attachment.
+- **Allow Event (Time-Limited)** and **Exception Expiry Sweep** -- governed
+  exceptions whose expiry is encoded in the rule's own comment; the sweeper
+  deletes only expired rules this framework created.
+- **Exception Policy Review** -- read-only review of exception rules: fresh,
+  expired and unmanaged.
+- **Re-detection Digest** -- unhandled incidents ranked by detections still
+  being absorbed, filed as one task.
+- **IOC Retro-Hunt** -- one file hash in, one upserted alert per hit event.
+- **Fleet Compliance Audit** -- collector fleet versus the available installers,
+  with an approval-gated staging step.
+- **Hunt to Verified Containment** -- a file-hash hunt across the estate;
+  isolation only for Malicious or Critical hosts not already isolated, behind an
+  approval, followed by a fleet re-check that confirms each host.
+- **Blocklist IP Set Refresh** -- creates or updates a FortiEDR IP set, reads
+  the addresses back to confirm, and optionally deletes the set.
+- **The Containment Chain** (Lookup User in Directory, Block IP at FortiGate)
+  -- the demo chain behind **Malicious Auto-Triage**, which starts it on every
+  Malicious ingested alert. The optional legs fail soft: with no fortigate-firewall
+  or activedirectory configuration on the appliance the run records the outcome
+  as an alert comment and carries on.
+
+The use cases need, on the appliance: the connector in its default
+configuration, Custom Code Execution enabled and a default Code Snippet
+configuration (the inline-Python steps). `scripts/install_to_fsr.py` ensures
+both idempotently; the optional fortigate-firewall and activedirectory
+configurations are only needed for the Containment Chain's legs.
+
+Live proof for the use cases: `tests/live/sample_playbooks_e2e.py` deploys the
+use-case playbooks with per-row pyfsr upserts (never a replace) and runs the
+read-only and self-cleaning ones (Exception Policy Review, Blocklist IP Set
+Refresh, Hunt to Verified Containment on a no-hit hash). Isolation is never run
+live. `scripts/verify_use_cases.py` and `scripts/verify_containment.py` are the
+wider per-playbook harnesses. All of them run under a pyfsr environment and
+resolve their targets from `~/.pyfsr/instances.toml` and the local `.env.live`.

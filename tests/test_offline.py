@@ -336,14 +336,15 @@ def test_the_watermark_moves_only_after_the_alerts_are_written():
 
 # --------------------------------------------------------------------------- packaged collection
 
-def test_only_the_ingestion_chain_ships():
-    """The connector ships ONLY the basic ingestion chain. The operational
-    use cases are the standalone ../fortinet-fortiedrv2-usecases deliverable
-    with its own build, version and install path -- a connector upgrade
-    never touches them and a playbook change never forces a connector
-    release."""
-    assert len(PLAYBOOKS['data']) == 1
-    assert PLAYBOOKS['data'][0]['name'].endswith(INFO['version'])
+def test_both_collections_ship_at_the_info_version():
+    """The bundle lists two collections: the Data Ingestion chain first (the
+    wizard scans it) and the operational use cases second. Both carry the
+    version from info.json."""
+    names = [c['name'] for c in PLAYBOOKS['data']]
+    assert len(names) == 2, names
+    assert names[0].startswith('Sample - Fortinet FortiEDR v2 - ')
+    assert names[1].startswith('Sample - Fortinet FortiEDR v2 Use Cases - ')
+    assert all(n.endswith(INFO['version']) for n in names), names
 
 
 # --------------------------------------------------------------------------- transport / config
@@ -1602,7 +1603,8 @@ def test_playbook_sources_carry_no_tenant_specifics():
     198.51.100.x, 203.0.113.x) -- placeholders by construction, not tenant
     identity; the sample's synthetic event id is pinned by the mapping
     tests, not hunted here."""
-    text = (REPO / 'playbooks' / 'playbooks.yaml').read_text() + json.dumps(PLAYBOOKS)
+    text = ((REPO / 'playbooks' / 'playbooks.yaml').read_text()
+            + (REPO / 'playbooks' / 'use_cases.yaml').read_text() + json.dumps(PLAYBOOKS))
     forbidden = [
         r'\b(?!(?:192\.0\.2|198\.51\.100|203\.0\.113)\.)\d{1,3}(\.\d{1,3}){3}\b',  # real IP literals
         r'\b(?:19|20)\d{2}-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])\b',  # capture dates

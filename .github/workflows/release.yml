@@ -75,11 +75,12 @@ jobs:
           python3 - <<'PY'
           import json, re, sys
           version = json.load(open("info.json"))["version"]
-          name = json.load(open("playbooks/playbooks.json"))["data"][0]["name"]
-          if not re.search(rf"{re.escape(version)}$", name):
-              sys.exit(f"::error::playbooks.json collection {name!r} "
-                       f"is not built for {version}")
-          print(f"collection {name!r} matches {version}")
+          names = [c["name"] for c in json.load(open("playbooks/playbooks.json"))["data"]]
+          for name in names:
+              if not re.search(rf"{re.escape(version)}$", name):
+                  sys.exit(f"::error::playbooks.json collection {name!r} "
+                           f"is not built for {version}")
+          print(f"collections {names!r} match {version}")
           PY
 
       - name: No en/em dashes

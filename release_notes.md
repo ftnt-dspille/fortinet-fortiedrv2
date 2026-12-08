@@ -1,5 +1,44 @@
 # fortinet-fortiedrv2 release notes
 
+## 1.1.17
+
+- **The use-case playbooks are back in the connector.** The operational
+  collection `Sample - Fortinet FortiEDR v2 Use Cases - 1.1.17` now ships in
+  the same bundle beside the Data Ingestion chain, so one connector install
+  brings both. It holds 14 playbooks: Triage to Isolation (approval-gated
+  collector isolation), Collect Evidence, Allow Event (Time-Limited), Exception
+  Expiry Sweep, Re-detection Digest, IOC Retro-Hunt, Fleet Compliance Audit,
+  the Containment Chain with its two legs (Lookup User in Directory, Block IP
+  at FortiGate), Malicious Auto-Triage, Hunt to Verified Containment, Blocklist
+  IP Set Refresh and Exception Policy Review. The collection carries no
+  dataingestion/fetch/ingest/create tags, so the wizard never offers it as an
+  ingestion configuration.
+- **One build.** `playbooks/build.py` compiles `playbooks/playbooks.yaml` (the
+  chain) and `playbooks/use_cases.yaml` (the use cases) with fsrpb, merges them
+  into one `playbooks.json`, stamps both collection names with the info.json
+  version and pins lastModifyDate. The chain's compiled playbooks are unchanged
+  apart from the version-stamped collection name.
+- **Custom Code Execution is still a prerequisite.** The use cases' inline-Python
+  steps need the Custom Code Execution setting and a default Code Snippet
+  configuration on the appliance. `scripts/install_to_fsr.py` already ensures
+  both, idempotently; a box that never ran it refuses those steps until an admin
+  enables them.
+- **Upgrade note.** A connector upgrade re-imports both sample collections, so
+  edits made to either collection are lost on upgrade (clone them first) and the
+  ingestion configuration resets to the bundle defaults. The use cases used to
+  ship as a separate `Sample - Fortinet FortiEDR v2 Use Cases - 1.0.1`
+  collection; that collection is superseded by this one and can be deactivated
+  or deleted on any appliance that still carries it.
+- **Tests and live harness moved in.** `tests/test_use_cases.py` pins the
+  use-case contract (sits beside the chain, never wizard-visible, every step on
+  the default configuration, appliance-neutral task fields) and the tenant and
+  box hygiene gates, which now also cover `use_cases.yaml`.
+  `tests/live/sample_playbooks_e2e.py` is the live end-to-end proof for the use
+  cases (per-row pyfsr upserts; isolation is never run live). The live
+  verification scripts `scripts/verify_use_cases.py` and
+  `scripts/verify_containment.py` moved in too. The standalone
+  fortinet-fortiedrv2-usecases repository is retired in favour of this one.
+
 ## 1.1.16
 
 - **User attribution from the collector.** The Linux collector never reports
