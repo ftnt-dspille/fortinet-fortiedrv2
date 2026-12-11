@@ -7,9 +7,13 @@ on:
     branches: ['*']
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -20,7 +24,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      - run: pip install -r requirements.txt -r tests/requirements.txt ruff
+      - run: pip install -r requirements.txt -r tests/requirements.txt ruff==0.17.6
 
       - name: Lint
         run: ruff check .
